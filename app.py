@@ -5,14 +5,14 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats
 
-# Configuração da Interface do Usuário (UI)
+# Configuração da UI
 app_ui = ui.page_fluid(
-    ui.panel_title("Dashboard de Análise Estatística"),
+    ui.panel_title("Análise Estatística"),
     
     ui.layout_sidebar(
         ui.sidebar(
             ui.h3("Configurações de Dados"),
-            # 1.a) Seleção do arquivo
+            # Seleção do arquivo
             ui.input_file("file", "Escolha o arquivo CSV:", accept=[".csv"]),
             
             ui.input_select("var_x", "Variável Quantitativa (X / Principal):", choices=[]),
@@ -27,19 +27,19 @@ app_ui = ui.page_fluid(
                 "test_type", "Tipo de Teste:",
                 {"bilateral": "Bilateral", "direita": "Unilateral à Direita", "esquerda": "Unilateral à Esquerda"}
             ),
-            # 2.c) Valor de mu0
+            #  Valor de mu0
             ui.input_slider("mu0", "Valor de de μ₀:", min=0.0, max=100.0, value=0.0, step=0.1),
-            # 2.d) Nível de significância
+            #  Nível de significância
             ui.input_slider("alpha", "Nível de Significância (α):", min=0.01, max=0.15, value=0.05, step=0.01),
             
             ui.hr(),
             ui.h3("Intervalo de Confiança"),
-            # 3) Nível de confiança
+            # Nível de confiança
             ui.input_slider("conf_level", "Nível de Confiança (1 - α):", min=0.80, max=0.99, value=0.95, step=0.01)
         ),
         
         ui.navset_card_tab(
-            # TAB 1: Análise Descritiva
+            # TAB1: Análise Descritiva
             ui.nav_panel(
                 "Análise Descritiva",
                 ui.layout_column_wrap(
@@ -62,7 +62,7 @@ app_ui = ui.page_fluid(
                 )
             ),
             
-            # TAB 2: Inferência (Teste de Hipóteses e IC)
+            # TAB2: Inferência (Teste de Hipóteses e IC)
             ui.nav_panel(
                 "Inferência Estatística",
                 ui.h3("Teste de Hipóteses (Variância Conhecida)"),
@@ -72,7 +72,7 @@ app_ui = ui.page_fluid(
                 ui.output_table("table_ci")
             ),
             
-            # TAB 3: Regressão Linear
+            # TAB3: Regressão Linear
             ui.nav_panel(
                 "Regressão Linear Simples",
                 ui.layout_column_wrap(
@@ -88,51 +88,59 @@ app_ui = ui.page_fluid(
     )
 )
 
-# Lógica do Servidor (Server)
+# Server
 def server(input, output, session):
     
-    # Reativo para ler o arquivo de dados
+    # ler o arquivo de dados
     @reactive.calc
     def data():
         file_info = input.file()
         if file_info is None:
             return None
-        # Tratamento de dados interno via pandas
+        # Tratamento de dados  pandas
         df = pd.read_csv(file_info[0]["datapath"])
         return df
 
-    # Observador para atualizar as variáveis numéricas disponíveis dinamicamente
-    # Procure por esta parte no seu app.py e substitua:
+    # 1. atualizar as opções dos selects "APENAS" quando o arquivo mudar (Evita o loop que resetava o input_select)
     @reactive.effect
-    def _():
+    @reactive.event(data)
+    def update_dropdowns():
         df = data()
         if df is not None:
             num_cols = df.select_dtypes(include=[np.number]).columns.tolist()
             ui.update_select("var_x", choices=num_cols, selected=num_cols[0] if num_cols else None)
             ui.update_select("var_y", choices=num_cols, selected=num_cols[1] if len(num_cols) > 1 else None)
-            
-            # Ajuste fixo e seguro para o slider mu0 não quebrar com valores negativos de Latitude/Longitude
+
+    # 2. Atualizar o slider do mu0 isoladamente quando a variável X for alterada
+    @reactive.effect
+    def update_mu0_slider():
+        df = data()
+        if df is not None:
+            num_cols = df.select_dtypes(include=[np.number]).columns.tolist()
             if num_cols:
                 col_selected = input.var_x() if input.var_x() else num_cols[0]
-                col_min = float(df[col_selected].min())
-                col_max = float(df[col_selected].max())
-                col_mean = float(df[col_selected].mean())
                 
-                # Se os valores forem quase idênticos ou inválidos, define um padrão seguro
-                if np.isnan(col_min) or np.isnan(col_max) or col_min == col_max:
-                    ui.update_slider("mu0", min=-90.0, max=180.0, value=0.0, step=0.1)
-                else:
-                    # Cria uma folga de 10% para os lados de forma controlada
-                    folga = abs(col_max - col_min) * 0.1 if col_max != col_min else 1.0
-                    ui.update_slider(
-                        "mu0", 
-                        min=round(col_min - folga, 2), 
-                        max=round(col_max + folga, 2), 
-                        value=round(col_mean, 2),
-                        step=0.01 if abs(col_max - col_min) < 5 else 0.1
-                    )
+                # Previne erros caso a interface ainda esteja sincronizando com as colunas novas
+                if col_selected in df.columns:
+                    col_min = float(df[col_selected].min())
+                    col_max = float(df[col_selected].max())
+                    col_mean = float(df[col_selected].mean())
+                    
+                    # Se os valores forem quase idênticos ou inválidos, define um padrão seguro
+                    if np.isnan(col_min) or np.isnan(col_max) or col_min == col_max:
+                        ui.update_slider("mu0", min=-90.0, max=180.0, value=0.0, step=0.1)
+                    else:
+                        # Cria uma folga de 10% para os lados de forma controlada
+                        folga = abs(col_max - col_min) * 0.1 if col_max != col_min else 1.0
+                        ui.update_slider(
+                            "mu0", 
+                            min=round(col_min - folga, 2), 
+                            max=round(col_max + folga, 2), 
+                            value=round(col_mean, 2),
+                            step=0.01 if abs(col_max - col_min) < 5 else 0.1
+                        )
 
-    # --- 1. ESTATÍSTICAS DESCRITIVAS ---
+    # --- ESTATÍSTICAS DESCRITIVAS ---
     @output
     @render.text
     def stat_n():
@@ -169,7 +177,7 @@ def server(input, output, session):
         df = data()
         return f"{df[input.var_x()].max():.4f}" if df is not None and input.var_x() else "-"
 
-    # 1.c) Histograma
+    # Histograma
     @output
     @render.plot
     def plot_hist():
@@ -181,7 +189,7 @@ def server(input, output, session):
         ax.set_title(f"Histograma de {input.var_x()}")
         return fig
 
-    # 1.d) Boxplot
+    # Boxplot
     @output
     @render.plot
     def plot_boxplot():
@@ -193,7 +201,7 @@ def server(input, output, session):
         ax.set_title(f"Boxplot de {input.var_x()}")
         return fig
 
-    # --- 2. TESTE DE HIPÓTESES (Variância Conhecida) ---
+    # ---  TESTE DE HIPÓTESES (Variância Conhecida) ---
     @output
     @render.table
     def table_hypothesis():
@@ -234,7 +242,7 @@ def server(input, output, session):
         })
         return res_df
 
-    # --- 3. INTERVALO DE CONFIANÇA NORMAL ---
+    # --- INTERVALO DE CONFIANÇA NORMAL ---
     @output
     @render.table
     def table_ci():
@@ -259,9 +267,7 @@ def server(input, output, session):
             "Valor": [f"{conf*100:.1f}%", f"{li:.4f}", f"{ls:.4f}"]
         })
 
-    # --- 4. REGRESSÃO LINEAR SIMPLES ---
-    # Certifique-se de que este bloco @reactive.calc está exatamente aqui, 
-    # dentro da função server, e antes das funções abaixo:
+    # --- REGRESSÃO LINEAR SIMPLES ---
     @reactive.calc
     def regression_calc():
         df = data()
